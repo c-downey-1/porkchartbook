@@ -11,7 +11,7 @@ Probes are intentionally lightweight:
   - NASS  → sum of QuickStats record COUNTS (no row payloads) across our series
   - ERS   → HTTP HEAD on the pork trade CSV (URL / Last-Modified / ETag / size)
 
-Sources whose endpoints are already cheap (AMS daily, FRED CSV, AMS retail,
+Sources whose endpoints are already cheap (AMS daily, BLS, diesel, AMS retail,
 Comex API) are not probed — the orchestrator just ingests them and reports
 whether new rows landed via a before/after table fingerprint.
 """

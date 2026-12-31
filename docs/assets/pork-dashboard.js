@@ -258,7 +258,7 @@ function setPorkChartSources() {
   const amsPk = '<a href="https://mpr.datamart.ams.usda.gov/" target="_blank" rel="noreferrer">USDA AMS LM_PK602</a>';
   const amsRetail = '<a href="https://mymarketnews.ams.usda.gov/" target="_blank" rel="noreferrer">USDA AMS Retail</a>';
   const ers = '<a href="https://www.ers.usda.gov/data-products/livestock-and-meat-international-trade-data/" target="_blank" rel="noreferrer">USDA ERS Trade</a>';
-  const fred = '<a href="https://fred.stlouisfed.org/" target="_blank" rel="noreferrer">FRED</a>';
+  const bls = '<a href="https://data.bls.gov/cgi-bin/surveymost?ap" target="_blank" rel="noreferrer">BLS Average Prices</a>';
   const comex = '<a href="https://comexstat.mdic.gov.br/" target="_blank" rel="noreferrer">Brazil MDIC/SECEX Comex Stat</a>';
   const wasde = '<a href="https://www.usda.gov/oce/commodity/wasde" target="_blank" rel="noreferrer">USDA WASDE</a>';
   const ersFood = '<a href="https://www.ers.usda.gov/data-products/food-availability-per-capita-data-system" target="_blank" rel="noreferrer">USDA ERS Food Availability</a>';
@@ -282,7 +282,7 @@ function setPorkChartSources() {
     spreadMergeTestChart: `Chart: Innovate Animal Ag • Source: ${amsHg} / ${amsPk}`,
     primalsChart: `Chart: Innovate Animal Ag • Source: ${amsPk}`,
     retailFeatureChart: `Chart: Innovate Animal Ag • Source: ${amsRetail}`,
-    retailPriceChart: `Chart: Innovate Animal Ag • Source: ${amsRetail} / ${fred}`,
+    retailPriceChart: `Chart: Innovate Animal Ag • Source: ${amsRetail} / ${bls}`,
     coldStorageChart: `Chart: Innovate Animal Ag • Source: ${nass}`,
     tradeFlowChart: `Chart: Innovate Animal Ag • Source: ${ers} / ${comex}`,
     exportDestinationsChart: `Chart: Innovate Animal Ag • Source: ${ers}`,
@@ -298,7 +298,7 @@ function setPorkChartSources() {
     exportShareCountriesChart: `Chart: Innovate Animal Ag • Source: ${fasPsd}`,
     spreadDollarChart: `Chart: Innovate Animal Ag • Source: ${ersSpreads}`,
     importCutsChart: `Chart: Innovate Animal Ag • Source: ${census}`,
-    inputCostChart: `Chart: Innovate Animal Ag • Sources: <a href="https://www.cmegroup.com/markets/agriculture.html" target="_blank" rel="noreferrer">CME Group</a> · <a href="https://fred.stlouisfed.org/series/GASDESW" target="_blank" rel="noreferrer">FRED GASDESW</a> · <a href="https://fred.stlouisfed.org/series/APU000072610" target="_blank" rel="noreferrer">FRED APU000072610</a>`,
+    inputCostChart: `Chart: Innovate Animal Ag • Sources: <a href="https://www.cmegroup.com/markets/agriculture.html" target="_blank" rel="noreferrer">CME Group</a> · <a href="https://agtransport.usda.gov/d/x88w-atzp" target="_blank" rel="noreferrer">EIA diesel via USDA</a> · <a href="https://data.bls.gov/timeseries/APU000072610" target="_blank" rel="noreferrer">BLS electricity</a>`,
   };
   Object.entries(srcMap).forEach(([id, html]) => appendCardSource(id, html));
 }
@@ -1467,7 +1467,7 @@ function buildInventoryTrade(inventoryTrade) {
 
 // "Input Cost Price Changes" — ported from the egg chartbook. Lines show each
 // input's % change from a user-chosen index date. Corn & soybean meal come from
-// the shared CME feed sheet; diesel & electricity from FRED. (Paperboard removed,
+// the shared CME feed sheet; diesel from EIA & electricity from BLS. (Paperboard removed,
 // feed index split into corn + soy per request.)
 function buildInputCostChart(inputIdx) {
   const ctx = document.getElementById('inputCostChart');
@@ -1892,7 +1892,7 @@ async function loadPorkDashboard() {
     const data = await resp.json();
 
     if (data.meta?.updated) {
-      porkText('dashFooter', `Pork chartbook updated ${data.meta.updated}. Sources: USDA NASS · USDA AMS · USDA ERS · FRED · Brazil Comex Stat.`);
+      porkText('dashFooter', `Pork chartbook updated ${data.meta.updated}. Sources: USDA NASS · USDA AMS · USDA ERS · BLS · EIA · Brazil Comex Stat.`);
     }
 
     buildHerd(data.herd_supply || data.herd || {});

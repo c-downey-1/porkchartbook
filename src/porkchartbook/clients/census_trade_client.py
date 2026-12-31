@@ -44,6 +44,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 
 EXPORTS_URL = "https://api.census.gov/data/timeseries/intltrade/exports/hs"
 IMPORTS_URL = "https://api.census.gov/data/timeseries/intltrade/imports/hs"
@@ -234,6 +236,7 @@ def fetch_pork_trade(year_from, year_to, flows=("export", "import"), months=None
                 month_rows = _fetch_flow_month(flow, year_month, key)
             except (HTTPError, URLError, json.JSONDecodeError, Exception) as exc:
                 print(f"  [Census] {flow} {year_month} fetch failed: {exc}")
+                fetch_issues.record(f"Census {flow} {year_month}", exc)
                 continue
             rows.extend(month_rows)
             got += len(month_rows)

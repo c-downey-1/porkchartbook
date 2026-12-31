@@ -29,6 +29,8 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 
 API_URL = "https://api-comexstat.mdic.gov.br/general"
 
@@ -139,10 +141,12 @@ def _fetch_year(year, ncm_codes):
         result = _post(payload)
     except (HTTPError, URLError, json.JSONDecodeError, Exception) as exc:
         print(f"  [Comex] {year} fetch failed: {exc}")
+        fetch_issues.record(f"Comex {year}", exc)
         return []
 
     if not result.get("success", True):
         print(f"  [Comex] {year} API error: {result.get('message')}")
+        fetch_issues.record(f"Comex {year}", result.get("message"))
         return []
 
     raw = result.get("data", {}).get("list", []) or []

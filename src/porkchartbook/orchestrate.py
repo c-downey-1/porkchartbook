@@ -6,7 +6,7 @@ One unattended pass, designed to be driven by launchd via
 update_pork_chartbook.sh:
 
   1. For each source in the manifest:
-       - daily drivers (AMS hog/cutout, FRED) are always ingested.
+       - daily drivers (AMS hog/cutout, diesel, BLS) are always ingested.
        - long-term sources are checked with a cheap freshness probe and
          re-ingested only when the probe shows the source published something
          new (NASS, ERS). Cheap-endpoint long-term sources (AMS retail, Comex)
@@ -42,6 +42,7 @@ from datetime import date
 
 from . import build_dashboard
 from . import db
+from . import fetch_issues
 from . import ingest
 from . import notify
 from . import probes
@@ -88,15 +89,26 @@ SOURCES = [
         "max_lag_days": 10,
     },
     {
-        "key": "fred",
-        "label": "FRED feed/retail proxies",
-        "label_short": "FRED",
+        "key": "diesel",
+        "label": "US diesel price (weekly, EIA via USDA)",
+        "label_short": "Diesel",
         "tier": "daily",
         "probe": None,
-        "ingest": ingest.backfill_fred,
-        "fingerprint": [("fred_series", "observation_date", None)],
-        # daily-ish release cadence (typ. 3d)
+        "ingest": ingest.ingest_diesel,
+        "fingerprint": [("fred_series", "observation_date", "series_id = 'GASDESW'")],
+        # Monday price, published Tuesday (typ. 8d at worst)
         "max_lag_days": 14,
+    },
+    {
+        "key": "bls_prices",
+        "label": "BLS retail meat & electricity prices (monthly)",
+        "label_short": "BLS prices",
+        "tier": "daily",
+        "probe": None,
+        "ingest": ingest.update_bls,
+        "fingerprint": [("fred_series", "observation_date", "series_id LIKE 'APU%'")],
+        # monthly, dated the 1st, published mid next month (typ. 75d at worst)
+        "max_lag_days": 90,
     },
     {
         "key": "ams_retail",
@@ -260,7 +272,7 @@ def _staleness_error(src, latest_date):
     if lag <= max_lag:
         return None
     return (f"data ends {latest_date} — {lag} days stale, limit {max_lag}. "
-            f"The fetch reported success, so the upstream file has most likely "
+            f"The download itself worked, so the upstream file has most likely "
             f"moved or stopped being updated.")
 
 
@@ -286,6 +298,7 @@ def _run_source(conn, src):
 
     # ── Decide whether to ingest ──
     should_ingest = True
+    probe_state = None
     if src["probe"] is not None:
         try:
             pr = src["probe"]()
@@ -310,11 +323,11 @@ def _run_source(conn, src):
 
         result["note"] = pr.note
         if pr.value is not None:
-            db.set_source_state(conn, key, pr.value,
-                                changed=(prev is not None and pr.value != prev))
+            probe_state = (pr.value, prev is not None and pr.value != prev)
 
     # ── Ingest (or skip) ──
     if not should_ingest:
+        db.set_source_state(conn, key, probe_state[0], changed=False)
         result["action"] = "skipped"
         result["latest_date"] = before[1]
         # A source can also go stale while being skipped every day because its
@@ -323,6 +336,7 @@ def _run_source(conn, src):
         result["error"] = result["error"] or _staleness_error(src, before[1])
         return result
 
+    fetch_issues.reset()
     try:
         src["ingest"](conn)
     except Exception as exc:  # noqa: BLE001
@@ -331,6 +345,12 @@ def _run_source(conn, src):
         db.log_fetch(conn, key, str(date.today()), str(date.today()), 0, status="error")
         return result
 
+    failed = fetch_issues.summary()
+    # Save the probe value only after a complete ingest. Saving it before a
+    # failed one would make tomorrow's probe say "unchanged" and skip the retry.
+    if probe_state and not failed:
+        db.set_source_state(conn, key, probe_state[0], changed=probe_state[1])
+
     after = _fingerprint(conn, src["fingerprint"])
     # Keep "probe-error" so the email shows we ingested as a fail-safe; otherwise
     # this was a clean ingest.
@@ -338,7 +358,7 @@ def _run_source(conn, src):
     result["new_rows"] = max(0, after[0] - before[0])
     result["changed"] = after != before
     result["latest_date"] = after[1]
-    result["error"] = result["error"] or _staleness_error(src, after[1])
+    result["error"] = result["error"] or failed or _staleness_error(src, after[1])
     return result
 
 

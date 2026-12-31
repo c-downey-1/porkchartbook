@@ -23,6 +23,8 @@ import csv
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 
 ERS_FOOD_AVAIL_PAGE = (
     "https://www.ers.usda.gov/data-products/food-availability-per-capita-data-system"
@@ -78,6 +80,7 @@ def fetch_pork_rows(csv_url=None):
         text = _request_text(url)
     except (HTTPError, URLError, Exception) as exc:
         print(f"  [ERS-food] fetch failed: {exc}")
+        fetch_issues.record("ERS food availability", exc)
         return []
 
     rows = []
@@ -137,11 +140,13 @@ def fetch_meat_rows():
         rows += _rows_from_csv(red_meat, BEEF_COMMODITY, "beef", REDMEAT_CSV_URL, PER_CAPITA_ATTRS)
     except (HTTPError, URLError, Exception) as exc:
         print(f"  [ERS-food] red-meat fetch failed: {exc}")
+        fetch_issues.record("ERS red-meat file", exc)
     try:
         poultry = _request_text(POULTRY_CSV_URL)
         rows += _rows_from_csv(poultry, CHICKEN_COMMODITY, "chicken", POULTRY_CSV_URL, PER_CAPITA_ATTRS)
     except (HTTPError, URLError, Exception) as exc:
         print(f"  [ERS-food] poultry fetch failed: {exc}")
+        fetch_issues.record("ERS poultry file", exc)
     by_commodity = {}
     for row in rows:
         by_commodity[row["commodity"]] = by_commodity.get(row["commodity"], 0) + 1

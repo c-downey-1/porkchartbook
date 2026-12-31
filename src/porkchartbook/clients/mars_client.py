@@ -15,6 +15,8 @@ from datetime import date, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 
 MARS_BASE = "https://marsapi.ams.usda.gov/services/v1.2/reports"
 MARS_KEY = os.environ.get("MARS_API_KEY", "")
@@ -53,6 +55,7 @@ def fetch_report(slug_id, start, end):
             data = mars_get(url)
         except (HTTPError, URLError, Exception) as exc:
             print(f"WARN: {exc}")
+            fetch_issues.record(f"AMS report {slug_id}, {cur} to {chunk_end}", exc)
             cur = chunk_end + timedelta(days=1)
             continue
 

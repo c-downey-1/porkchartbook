@@ -26,14 +26,16 @@ import sys
 from datetime import date, datetime, timedelta
 
 from . import db
+from . import fetch_issues
 from . import parsers
 from .clients import ams_hog_client
+from .clients import bls_client
 from .clients import census_trade_client
 from .clients import comexstat_client
+from .clients import diesel_client
 from .clients import ers_food_availability_client
 from .clients import ers_price_spreads_client
 from .clients import ers_trade_pork_client
-from .clients import fred_client
 from .clients import mars_client
 from .clients import nass_client
 from .clients import psd_client
@@ -168,43 +170,19 @@ NASS_SERIES = [
 
 RETAIL_PORK_SLUG_ID = 2868
 
-FRED_SERIES = [
-    {
-        "series_id": "PMAIZMTUSDM",
-        "label": "World maize price",
-    },
-    {
-        "series_id": "PSMEAUSDM",
-        "label": "World soybean meal price",
-    },
-    {
-        "series_id": "APU0000704111",
-        "label": "Average retail bacon price",
-    },
+# These lived on FRED until it began refusing the job's downloads in December
+# 2026. BLS prices now come from BLS and diesel from USDA. They keep their FRED
+# series ids and the fred_series table so the stored history carries on.
+BLS_SERIES = {
+    "APU0000704111": "Average retail bacon price",
     # Competing-protein retail prices (BLS CPI average price, $/lb, US city
-    # average, monthly) — same keyless FRED mechanism, for the "demand vs.
-    # competing proteins" comparison against pork.
-    {
-        "series_id": "APU0000FD3101",
-        "label": "Average retail pork chops price",
-    },
-    {
-        "series_id": "APU0000706111",
-        "label": "Average retail chicken price (whole)",
-    },
-    {
-        "series_id": "APU0000703112",
-        "label": "Average retail ground beef price",
-    },
-    {
-        "series_id": "GASDESW",
-        "label": "US diesel price ($/gal)",
-    },
-    {
-        "series_id": "APU000072610",
-        "label": "US electricity price ($/kWh)",
-    },
-]
+    # average, monthly), for the "demand vs. competing proteins" comparison.
+    "APU0000FD3101": "Average retail pork chops price",
+    "APU0000706111": "Average retail chicken price (whole)",
+    "APU0000703112": "Average retail ground beef price",
+    "APU000072610": "US electricity price ($/kWh)",
+}
+DIESEL_SERIES_ID = "GASDESW"
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────
@@ -276,6 +254,7 @@ def backfill_ams(conn, days_back=None):
             rows = ams_hog_client.fetch_ams_hog_rows()
     except Exception as exc:
         print(f"  AMS hog fetch failed: {exc}")
+        fetch_issues.record("AMS hog", exc)
         return 0
 
     if not rows:
@@ -349,6 +328,7 @@ def backfill_retail(conn, year_ge=2021):
         sections = mars_client.fetch_report(RETAIL_PORK_SLUG_ID, start, end)
     except Exception as exc:
         print(f"  AMS retail pork fetch failed: {exc}")
+        fetch_issues.record("AMS retail", exc)
         return 0
     metric_rows = parsers.parse_retail_metrics(RETAIL_PORK_SLUG_ID, sections)
     price_rows = parsers.parse_retail_prices(RETAIL_PORK_SLUG_ID, sections)
@@ -374,30 +354,45 @@ def update_retail(conn):
     return backfill_retail(conn, year_ge=date.today().year - 1)
 
 
-def backfill_fred(conn):
-    """Fetch public FRED series used as retail/feed-cost proxies."""
+def _store_public_series(conn, source, series_id, rows):
+    """Store one BLS or diesel series in fred_series and log the fetch."""
+    count = db.upsert_rows(conn, "fred_series", rows)
+    dates = [row["observation_date"] for row in rows]
+    db.log_fetch(conn, source, min(dates), max(dates), count, data_item=series_id)
+    return count
+
+
+def backfill_bls(conn, year_ge=1978):
+    """Fetch BLS average retail prices. A request failure raises."""
     print(f"\n{'=' * 60}")
-    print("  FRED Public Series")
+    print("  BLS Average Retail Prices")
     print(f"{'=' * 60}")
     total = 0
-    for series in FRED_SERIES:
-        rows = fred_client.fetch_series(series["series_id"], label=series["label"])
+    fetched = bls_client.fetch_series(BLS_SERIES, year_ge, date.today().year)
+    for series_id, rows in fetched.items():
+        print(f"  [BLS] {series_id} ... {len(rows)} observations")
         if not rows:
+            fetch_issues.record(f"BLS {series_id}", "no data returned")
             continue
-        count = db.upsert_rows(conn, "fred_series", rows)
-        dates = [row["observation_date"] for row in rows if row.get("observation_date")]
-        if dates:
-            db.log_fetch(
-                conn,
-                "fred",
-                min(dates),
-                max(dates),
-                count,
-                data_item=series["series_id"],
-            )
-        total += count
-    print(f"  FRED complete: {total:,} observations")
+        total += _store_public_series(conn, "bls", series_id, rows)
+    print(f"  BLS complete: {total:,} observations")
     return total
+
+
+def update_bls(conn):
+    """Incremental BLS update - current and prior year."""
+    return backfill_bls(conn, year_ge=date.today().year - 1)
+
+
+def ingest_diesel(conn):
+    """Fetch the weekly US diesel price (EIA, via USDA). A fetch failure raises."""
+    print(f"\n{'=' * 60}")
+    print("  US Diesel Price (EIA via USDA AgTransport)")
+    print(f"{'=' * 60}")
+    rows = diesel_client.fetch_diesel(DIESEL_SERIES_ID, "US diesel price ($/gal)")
+    count = _store_public_series(conn, "diesel", DIESEL_SERIES_ID, rows)
+    print(f"  Diesel complete: {count:,} observations (through {rows[-1]['observation_date']})")
+    return count
 
 
 def backfill_comexstat(conn, year_ge=2010, year_le=None):
@@ -410,6 +405,7 @@ def backfill_comexstat(conn, year_ge=2010, year_le=None):
         rows = comexstat_client.fetch_pork_exports(year_ge, year_le)
     except Exception as exc:
         print(f"  Comex Stat fetch failed: {exc}")
+        fetch_issues.record("Comex Stat", exc)
         return 0
     if not rows:
         return 0
@@ -435,6 +431,7 @@ def ingest_wasde(conn):
         annual, quarterly = wasde_client.fetch_wasde_rows()
     except Exception as exc:
         print(f"  WASDE fetch failed: {exc}")
+        fetch_issues.record("WASDE", exc)
         return 0
     if not annual and not quarterly:
         return 0
@@ -630,8 +627,8 @@ def main():
                     help="Backfill ERS pork trade workbook")
     ap.add_argument("--backfill-retail", action="store_true",
                     help="Backfill AMS retail pork feature activity")
-    ap.add_argument("--backfill-fred", action="store_true",
-                    help="Backfill FRED retail/feed proxy series")
+    ap.add_argument("--backfill-prices", action="store_true",
+                    help="Backfill BLS retail prices and US diesel")
     ap.add_argument("--backfill-comex", action="store_true",
                     help="Backfill Comex Stat Brazil pork exports")
     ap.add_argument("--backfill-census", action="store_true",
@@ -692,8 +689,9 @@ def main():
         if args.backfill_all or args.backfill_retail:
             backfill_retail(conn, year_ge=args.retail_year_ge)
 
-        if args.backfill_all or args.backfill_fred:
-            backfill_fred(conn)
+        if args.backfill_all or args.backfill_prices:
+            backfill_bls(conn)
+            ingest_diesel(conn)
 
         if args.backfill_all or args.backfill_comex:
             backfill_comexstat(conn, year_ge=args.comex_year_ge)
@@ -719,7 +717,8 @@ def main():
             ingest_ers_trade_totals(conn)
             ingest_ers_trade_partners(conn)
             update_retail(conn)
-            backfill_fred(conn)
+            update_bls(conn)
+            ingest_diesel(conn)
             update_comexstat(conn)
             update_census(conn)
             ingest_ers_food_availability(conn)
@@ -729,7 +728,7 @@ def main():
 
         all_actions = [
             args.backfill_all, args.backfill_nass, args.backfill_ams,
-            args.backfill_ers, args.backfill_retail, args.backfill_fred,
+            args.backfill_ers, args.backfill_retail, args.backfill_prices,
             args.backfill_comex, args.backfill_census, args.backfill_ers_food,
             args.backfill_wasde, args.backfill_psd, args.backfill_spreads,
             args.update, args.status, args.smoke_test,

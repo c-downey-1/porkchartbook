@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 MPR_BASE = "https://mpr.datamart.ams.usda.gov/services/v1.1/reports"
 
 # (report_id, slug, section_name, [(api_field, series_name, unit)])
@@ -119,6 +121,7 @@ def fetch_ams_hog_rows(date_from=None, date_to=None):
             data = _fetch_section(report_id, section_name, date_from, date_to)
         except Exception as e:
             print(f"WARN: {e}")
+            fetch_issues.record(f"{slug} {section_name}", e)
             continue
 
         results = data.get("results", [])

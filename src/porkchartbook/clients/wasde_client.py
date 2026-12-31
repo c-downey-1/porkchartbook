@@ -28,6 +28,8 @@ from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .. import fetch_issues
+
 
 BASE_URL = "https://www.usda.gov/oce/commodity/wasde"
 
@@ -95,6 +97,7 @@ def fetch_latest_text(today=None):
             print(f"  [WASDE] Using {url} (vintage {iso})")
             return text, iso, abbr, url
     print("  [WASDE] No current/previous-month file could be fetched")
+    fetch_issues.record("WASDE", "no current or previous-month file could be fetched")
     return None, None, None, None
 
 

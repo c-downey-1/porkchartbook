@@ -1150,8 +1150,8 @@ def _fetch_feed_sheet_daily():
         # unit label changes with it.
         warning = (
             f"CME feed sheet unreachable after {FEED_SHEET_ATTEMPTS} attempts "
-            f"({last_exc}); corn/soy charts fell back to the coarser FRED "
-            f"monthly $/metric-ton series"
+            f"({last_exc}); corn/soy charts fell back to the coarser stored "
+            f"monthly $/metric-ton series, which ends November 2026"
         )
         print(f"  [feed sheet] {warning}")
         BUILD_WARNINGS.append(warning)
@@ -1198,7 +1198,7 @@ def _fred_by_date(conn, series_id):
 def build_input_indices(conn, base_month="2025-01", feed=None):
     """Common pork input costs, each rebased to base_month = 100, on a shared
     daily date axis. Corn & soybean meal are daily (from the CME feed sheet);
-    diesel is weekly and electricity monthly at their native FRED cadence.
+    diesel is weekly and electricity monthly at their native cadence.
     Mirrors the egg chartbook chart but with corn/soy split out, daily, and
     paperboard packaging removed. ``feed`` lets the caller pass an already-fetched
     (corn_by_date, soy_by_date) pair to avoid re-downloading the sheet."""
@@ -1519,7 +1519,7 @@ def build_data_json(conn):
         "data_freshness": build_data_freshness(conn),
         "meta": {
             "updated": date.today().strftime("%B %d, %Y"),
-            "source": "USDA NASS, USDA AMS, USDA ERS, FRED, Brazil MDIC/SECEX Comex Stat",
+            "source": "USDA NASS, USDA AMS, USDA ERS, BLS, EIA, Brazil MDIC/SECEX Comex Stat",
             "version": "pork-chartbook-v1-expanded",
             "monthly_updates": {
                 "enabled": False,
